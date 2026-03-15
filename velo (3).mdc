@@ -1,0 +1,624 @@
+---
+description: Velo — Cursor rules cho toàn bộ project. Next.js 14 App Router + UI từ Lovable repo velo-finance-hub.
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# Velo — Cursor Rules
+
+> **Nguồn UI:** `boppyorca/velo-finance-hub` (Vite + React) — copy component logic, design system, store  
+> **Target:** Next.js 14 App Router (TypeScript strict)  
+> **Backend:** Node.js + Express + Sequelize + FastAPI AI service  
+
+---
+
+## 1. ⚠️ Stack thực tế — đọc trước khi code
+
+### Lovable repo (`velo-finance-hub`) — CHỈ để tham khảo UI
+- Vite 5 + React 18 + React Router DOM v6
+- Store: **split stores** — `usePortfolioStore`, `useAlertsStore`, `useThemeStore` (KHÔNG phải single `useStore`)
+- Import store: `import { usePortfolioStore } from "@/store"` (file `src/store/index.ts`)
+- Routes: `/` · `/stock/:ticker` · `/portfolio` · `/web3` · `/alerts`
+- Port dev: **8080**
+
+### Next.js target repo — nơi Cursor code thực tế
+- Next.js 14 App Router (TypeScript strict)
+- `app/` folder routing — KHÔNG dùng React Router DOM
+- `next/link`, `next/navigation` — KHÔNG dùng `react-router-dom`
+- Port dev: **3000** (Next.js default)
+
+---
+
+## 2. Folder Structure — Next.js target
+
+```
+app/
+  (dashboard)/
+    layout.tsx              ← TopNav + <main> wrapper
+    page.tsx                ← Dashboard (= src/pages/Index.tsx)
+    stock/
+      [ticker]/
+        page.tsx            ← StockDetail (= src/pages/StockDetail.tsx)
+    portfolio/
+      page.tsx              ← Portfolio (= src/pages/Portfolio.tsx)
+    web3/
+      page.tsx              ← Web3Page (= src/pages/Web3Page.tsx)
+    alerts/
+      page.tsx              ← AlertsPage (= src/pages/AlertsPage.tsx)
+  api/
+    stocks/
+      route.ts
+      [ticker]/route.ts
+    portfolio/route.ts
+    alerts/route.ts
+  layout.tsx                ← Root: font Prompt, Providers, globals.css
+  globals.css               ← Copy từ src/index.css (giữ nguyên 100%)
+
+components/
+  TopNav.tsx                ← Migrate từ src/components/TopNav.tsx
+  StockChart.tsx            ← Migrate từ src/components/StockChart.tsx
+  TrendingCard.tsx          ← Migrate từ src/components/TrendingCard.tsx
+  PortfolioCard.tsx         ← Migrate từ src/components/PortfolioCard.tsx
+  TransactionsCard.tsx      ← Migrate từ src/components/TransactionsCard.tsx
+  NavLink.tsx               ← Rewrite dùng next/link + usePathname
+  providers.tsx             ← QueryClientProvider + TooltipProvider (client)
+  ui/                       ← Copy nguyên xi src/components/ui/
+
+store/
+  index.ts                  ← Copy từ src/store/index.ts (3 stores)
+
+lib/
+  utils.ts                  ← Copy từ src/lib/utils.ts (cn helper)
+  api.ts                    ← Fetch wrapper gọi backend
+
+hooks/
+  use-mobile.tsx            ← Copy từ src/hooks/use-mobile.tsx
+  use-toast.ts              ← Copy từ src/hooks/use-toast.ts
+
+tailwind.config.ts          ← Copy từ Lovable (giữ nguyên tokens)
+components.json             ← Copy từ Lovable
+```
+
+---
+
+## 3. Migration: React Router → Next.js (bắt buộc)
+
+### Bảng chuyển đổi 1-1
+
+| Lovable (`react-router-dom`) | Next.js 14 |
+|---|---|
+| `import { Link } from 'react-router-dom'` | `import Link from 'next/link'` |
+| `import { useLocation } from 'react-router-dom'` | `import { usePathname } from 'next/navigation'` |
+| `import { useParams } from 'react-router-dom'` | `import { useParams } from 'next/navigation'` |
+| `import { useNavigate } from 'react-router-dom'` | `import { useRouter } from 'next/navigation'` |
+| `<Link to="/portfolio">` | `<Link href="/portfolio">` |
+| `navigate('/portfolio')` | `router.push('/portfolio')` |
+| `location.pathname` | `pathname` (từ `usePathname()`) |
+| `/stock/:ticker` | `/stock/[ticker]` (folder name) |
+| `import.meta.env.VITE_*` | `process.env.NEXT_PUBLIC_*` |
+| `<BrowserRouter>`, `<Routes>`, `<Route>` | Xóa — file-system routing |
+
+### Migrate TopNav (ví dụ thực tế)
+
+```typescript
+// Lovable: src/components/TopNav.tsx
+import { Link, useLocation } from "react-router-dom";
+const isActive = item.path === "/" ? location.pathname === "/" : location.pathname.startsWith(item.path);
+<Link to={item.path}>
+
+// Next.js: components/TopNav.tsx
+'use client';
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+const pathname = usePathname();
+const isActive = item.path === "/" ? pathname === "/" : pathname.startsWith(item.path);
+<Link href={item.path}>
+```
+
+### Migrate params trong page
+
+```typescript
+// Lovable: src/pages/StockDetail.tsx dùng react-router useParams
+// Next.js: app/(dashboard)/stock/[ticker]/page.tsx
+
+// Server Component (no "use client"):
+export default async function StockDetailPage({ params }: { params: { ticker: string } }) {
+  // params.ticker thay cho useParams().ticker
+  return <StockDetailClient ticker={params.ticker} />;
+}
+
+// Client component con:
+'use client';
+import { useParams } from 'next/navigation'; // nếu cần trong client component
+```
+
+---
+
+## 4. Server vs Client Components
+
+### Nguyên tắc
+
+- **Mặc định = Server Component** — không có `'use client'`
+- **Phải thêm `'use client'`** khi dùng: `useState`, `useEffect`, `useCallback`, `useMemo`, event handlers, Zustand stores, React Query hooks
+
+### Mọi component copy từ Lovable đều cần `'use client'`
+
+Vì chúng dùng hooks và event handlers:
+
+```typescript
+// ✅ Đúng — thêm ở dòng đầu tiên
+'use client';
+import { useState } from 'react';
+import { usePortfolioStore } from '@/store';
+```
+
+### Pattern page đúng chuẩn
+
+```typescript
+// app/(dashboard)/page.tsx — Server Component (không có 'use client')
+// Đây chỉ là shell — data fetch server-side nếu cần, render client component
+import DashboardClient from '@/components/DashboardClient';
+
+export default function DashboardPage() {
+  return <DashboardClient />;
+}
+
+// components/DashboardClient.tsx — Client Component
+'use client';
+import StockChart from './StockChart';
+import TrendingCard from './TrendingCard';
+import PortfolioCard from './PortfolioCard';
+import TransactionsCard from './TransactionsCard';
+
+export default function DashboardClient() {
+  return (
+    <div className="min-h-screen bg-background">
+      <div className="pt-14">
+        <StockChart />
+        <div className="max-w-[1440px] mx-auto px-6 py-6 grid grid-cols-1 md:grid-cols-3 gap-5">
+          <TrendingCard />
+          <PortfolioCard />
+          <TransactionsCard />
+        </div>
+      </div>
+    </div>
+  );
+}
+```
+
+### Root Layout — setup Providers + Font
+
+```typescript
+// app/layout.tsx
+import { Prompt } from 'next/font/google';
+import { Providers } from '@/components/providers';
+import './globals.css';
+
+const prompt = Prompt({
+  subsets: ['vietnamese', 'latin'],
+  weight: ['300', '400', '500', '600', '700', '800'],
+  variable: '--font-prompt',
+  display: 'swap',
+});
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="vi">
+      <body className={`${prompt.variable} font-prompt antialiased bg-background text-foreground`}>
+        <Providers>{children}</Providers>
+      </body>
+    </html>
+  );
+}
+
+// components/providers.tsx — bắt buộc tách riêng vì dùng 'use client'
+'use client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { Toaster } from '@/components/ui/toaster';
+import { Toaster as Sonner } from '@/components/ui/sonner';
+import { useState } from 'react';
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  const [queryClient] = useState(() => new QueryClient());
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <Toaster />
+        <Sonner />
+        {children}
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}
+```
+
+### Dashboard Layout
+
+```typescript
+// app/(dashboard)/layout.tsx
+import TopNav from '@/components/TopNav';
+
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen bg-background">
+      <TopNav />
+      <main>{children}</main>
+    </div>
+  );
+}
+```
+
+---
+
+## 5. Design System (confirmed từ velo-finance-hub)
+
+### CSS Variables — copy nguyên `src/index.css` vào `app/globals.css`
+
+```
+--background: 240 6% 5%          #0C0C0F — nền trang
+--foreground: 0 0% 100%          #FFFFFF — text chính
+--card: 0 0% 100%                #FFFFFF — nền card (trắng trên nền tối)
+--card-foreground: 240 6% 5%     #0C0C0F — text trên card
+--primary: 100 62% 52%           #75D33B — màu chính (green)
+--primary-foreground: 240 6% 5%  #0C0C0F — text trên primary
+--secondary: 213 100% 82%        #9EC8FF — blue accent
+--accent: 35 80% 52%             #E8A020 — amber (crypto, wallet)
+--destructive: 354 78% 56%       #E8354A — đỏ (negative, sell)
+--muted: 240 4% 16%              card muted background
+--muted-foreground: 240 4% 56%   text muted
+--border: 240 4% 20%             border color
+--positive: 100 62% 52%          = primary green
+--negative: 354 78% 56%          = destructive red
+--signal-hold: 213 100% 82%      = secondary blue
+--wallet-accent: 35 80% 52%      = accent amber
+--radius: 1rem
+```
+
+### Tailwind tokens từ `tailwind.config.ts` (confirmed)
+
+```typescript
+// Colors có thể dùng trực tiếp:
+bg-background / text-foreground       // nền tối
+bg-card / text-card-foreground        // card trắng
+text-positive / bg-positive           // green #75D33B
+text-negative / bg-negative           // red #E8354A
+text-signal-hold / bg-signal-hold     // blue #9EC8FF
+bg-wallet-accent / text-wallet-accent // amber #E8A020
+bg-muted / text-muted-foreground
+bg-primary / text-primary-foreground  // = positive green
+bg-secondary / text-secondary-foreground // = signal-hold blue
+bg-destructive                         // = negative red
+
+// Custom utility classes từ index.css:
+.text-positive      color: hsl(var(--positive))
+.text-negative      color: hsl(var(--negative))
+.text-signal-hold   color: hsl(var(--signal-hold))
+.bg-positive        background: hsl(var(--positive))
+.bg-negative        background: hsl(var(--negative))
+.bg-signal-hold     background: hsl(var(--signal-hold))
+.card-shadow        box-shadow card chuẩn Velo (0 4px 24px...)
+.bg-wallet-accent   background: hsl(var(--wallet-accent))
+
+// Animation từ Lovable:
+animate-fade-in     fade-in 0.4s ease-out forwards (translateY 8px → 0)
+```
+
+### Font Prompt
+
+- Load qua `next/font/google` trong `app/layout.tsx` (xem mục 4)
+- Class: `font-prompt` (defined trong tailwind.config.ts)
+- Headings: `font-prompt font-bold` hoặc `font-prompt font-semibold`
+- Số tài chính: `font-prompt font-bold tabular-nums`
+
+### Card pattern (confirmed từ TrendingCard, PortfolioCard, TransactionsCard)
+
+```tsx
+// Standard card — trắng trên nền tối
+<div className="bg-card rounded-lg p-5 card-shadow">
+  <h3 className="font-prompt font-semibold text-card-foreground">Title</h3>
+</div>
+
+// Card nhỏ (stat)
+<div className="bg-card rounded-lg p-4 card-shadow">
+  <p className="text-xs text-card-foreground/50 mb-1">Label</p>
+  <p className="text-xl font-prompt font-bold text-card-foreground">$22,310.44</p>
+</div>
+
+// Card với border accent (wallet)
+<div className="bg-card rounded-lg p-4 card-shadow border-l-4 border-wallet-accent">
+
+// Max width layout (confirmed từ Index.tsx và Portfolio.tsx)
+<div className="max-w-[1440px] mx-auto px-6 py-6">
+
+// Dashboard grid (confirmed từ Index.tsx)
+<div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+```
+
+---
+
+## 6. Zustand Stores (confirmed từ `src/store/index.ts`)
+
+```typescript
+// store/index.ts — copy nguyên xi, giữ đúng tên export
+
+// Store 1: Portfolio
+interface Holding { ticker, name, shares, avgCost, current }
+export const usePortfolioStore = create<PortfolioState>((set) => ({
+  holdings: [...],  // NVDA, AAPL, MSFT, TSLA, AMZN, GOOGL
+  cashAvailable: 22310.44,
+  addHolding, removeHolding, updatePrice
+}));
+
+// Store 2: Alerts
+export interface Alert { id: number, asset, condition: 'above'|'below', price: string, enabled: boolean }
+export const useAlertsStore = create<AlertsState>((set) => ({
+  alerts: [...],
+  addAlert, toggleAlert, deleteAlert
+}));
+
+// Store 3: Theme
+export const useThemeStore = create<ThemeState>((set) => ({
+  theme: 'dark',
+  toggleTheme
+}));
+
+// ✅ Import đúng:
+import { usePortfolioStore, useAlertsStore, useThemeStore } from '@/store';
+
+// ❌ Sai — không có useStore (repo cũ):
+import { useStore } from '@/store/useStore';
+```
+
+---
+
+## 7. Charts (confirmed từ `StockChart.tsx`)
+
+```typescript
+// Library: recharts ComposedChart (KHÔNG phải AreaChart đơn thuần)
+import { Area, Line, ComposedChart, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+
+// Confirmed chart data shape:
+{ date: string, price: number, prediction?: number, volume: number }
+
+// Price line: stroke white, width 1.5, Area fill gradient
+<Area type="monotone" dataKey="price" stroke="hsl(0, 0%, 100%)" strokeWidth={1.5} fill="url(#chartGradient)" />
+
+// AI prediction: Line (không phải Area), green dashed, connectNulls={false}
+<Line type="monotone" dataKey="prediction" stroke="hsl(100, 62%, 52%)" strokeWidth={1.5} strokeDasharray="6 4" dot={false} connectNulls={false} />
+
+// Gradient background:
+<linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0%" stopColor="hsl(0, 0%, 100%)" stopOpacity={0.08} />
+  <stop offset="100%" stopColor="hsl(0, 0%, 100%)" stopOpacity={0} />
+</linearGradient>
+
+// Tooltip style (confirmed):
+contentStyle={{ background: "hsl(240, 4%, 16%)", border: "1px solid hsl(240, 4%, 24%)", borderRadius: "8px", color: "#fff", fontSize: "12px" }}
+
+// Chart height: style={{ height: "55vh" }}
+// Margin: { top: 60, right: 60, bottom: 20, left: 20 }
+// StockChart nhận props: ticker, showPrediction, showFundamentals
+
+// Volume bars: absolute positioned, flex items-end, h-12, opacity-30
+// (bottom overlay, KHÔNG phải recharts BarChart)
+```
+
+---
+
+## 8. StockChart Props & AI Signal (confirmed từ StockDetail.tsx)
+
+```typescript
+// Props confirmed:
+interface StockChartProps {
+  ticker?: string;          // default "MSFT"
+  showPrediction?: boolean; // default true
+  showFundamentals?: boolean; // default true
+}
+
+// AI Signal card layout (confirmed từ StockDetail.tsx):
+// - Badge: bg-positive text-primary-foreground font-bold px-4 py-1.5 rounded-full → "BUY"
+// - Confidence: progress bar bg-positive, width = `${confidence}%`
+// - Risk badge: bg-wallet-accent/20 text-wallet-accent rounded-full → "Medium"
+// - 2 buttons: "Add to Portfolio" (solid) + "Add to Watchlist" (outline)
+```
+
+---
+
+## 9. Data Fetching — Next.js patterns
+
+### Server Component (page.tsx)
+
+```typescript
+// app/(dashboard)/portfolio/page.tsx
+async function getPortfolioData() {
+  const res = await fetch(`${process.env.BACKEND_URL}/api/portfolio`, {
+    next: { revalidate: 30 }, // ISR 30 giây
+  });
+  if (!res.ok) throw new Error('Failed');
+  return res.json();
+}
+
+export default async function PortfolioPage() {
+  const data = await getPortfolioData();
+  return <PortfolioClient initialData={data} />;
+}
+```
+
+### Client Component — React Query (giữ nguyên pattern)
+
+```typescript
+'use client';
+import { useQuery } from '@tanstack/react-query';
+
+const { data: stockData, isLoading } = useQuery({
+  queryKey: ['stock', ticker],
+  queryFn: () => fetch(`/api/stocks/${ticker}`).then(r => r.json()),
+  staleTime: 15_000,
+  refetchInterval: 15_000, // realtime polling
+});
+```
+
+### API Route Handler (Next.js BFF)
+
+```typescript
+// app/api/stocks/[ticker]/route.ts
+import { NextRequest, NextResponse } from 'next/server';
+
+export async function GET(req: NextRequest, { params }: { params: { ticker: string } }) {
+  const res = await fetch(`${process.env.BACKEND_URL}/api/stocks/${params.ticker}`);
+  if (!res.ok) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  return NextResponse.json(await res.json());
+}
+```
+
+---
+
+## 10. Environment Variables
+
+### Next.js frontend
+
+```
+NEXT_PUBLIC_API_URL=http://localhost:3001   # public (browser)
+BACKEND_URL=http://localhost:3001           # private (server only)
+NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID=
+NEXT_PUBLIC_ALCHEMY_ID=
+```
+
+### Backend (Node.js/Express)
+
+```
+DATABASE_URL=
+REDIS_URL=
+JWT_SECRET=           # min 32 chars
+JWT_REFRESH_SECRET=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+AI_SERVICE_URL=http://localhost:8000
+SMTP_HOST=smtp.gmail.com
+SMTP_USER=
+SMTP_PASS=
+FRONTEND_URL=http://localhost:3000   # Next.js port
+NODE_ENV=development
+```
+
+---
+
+## 11. Backend Rules (Node.js + Express + Sequelize)
+
+### 3-layer: route → controller → service
+
+```typescript
+// Route: path + middleware + controller ref ONLY
+router.get('/:ticker', authMiddleware, validate(schema), stockController.getStock);
+
+// Controller: extract → call service → respond (no logic, no try/catch)
+export const getStock = asyncHandler(async (req, res) => {
+  const stock = await stockService.getByTicker(req.params.ticker);
+  sendSuccess(res, stock);
+});
+
+// Service: ALL logic + DB queries (throw typed errors, no req/res)
+export const getByTicker = async (ticker: string) => {
+  const stock = await Stock.findOne({ where: { ticker } });
+  if (!stock) throw new NotFoundError(`Stock ${ticker}`);
+  return stock;
+};
+```
+
+### Typed Errors
+
+```typescript
+throw new NotFoundError('Stock');      // 404
+throw new UnauthorizedError();         // 401
+throw new ForbiddenError();            // 403
+throw new ValidationError('message'); // 400
+throw new ConflictError('resource');  // 409
+```
+
+### Sequelize — KHÔNG dùng raw SQL
+
+```typescript
+// ✅ Model methods only
+await Stock.findAll({ where: { exchange: 'NASDAQ' }, order: [['marketCap', 'DESC']] });
+await sequelize.transaction(async (t) => { /* multi-table writes */ });
+
+// ❌ Banned
+await sequelize.query('SELECT * FROM stocks WHERE...');
+```
+
+### 8 DB Tables (LOCKED)
+
+```
+users · portfolios · portfolio_holdings · crypto_holdings
+stocks · stock_predictions · watchlist_items · alerts
+```
+
+### JWT Auth
+
+```typescript
+// Access token: 15 phút, Authorization Bearer header
+// Refresh token: 7 ngày, httpOnly cookie
+// Payload: { id, email, provider } — không thêm fields khác
+// Ownership check trong service:
+if (resource.userId !== req.user.id) throw new ForbiddenError();
+```
+
+### FastAPI AI Service
+
+```python
+# Response shape bắt buộc (Node.js parse shape này):
+{
+  "ticker": "MSFT",
+  "signal": "BUY",          # "BUY" | "SELL" | "HOLD"
+  "confidence": 0.78,        # 0.0 - 1.0
+  "risk": "MEDIUM",          # "LOW" | "MEDIUM" | "HIGH"
+  "reason": "Strong momentum...",
+  "predictions": [{ "date": "2026-03-20", "predictedPrice": 545.50 }],
+  "modelVersion": "lstm-v1.0"
+}
+```
+
+Node.js luôn degrade gracefully: `const pred = await getPrediction(t).catch(() => null)`
+
+---
+
+## 12. TypeScript Rules
+
+- `strict: true` trong tsconfig — KHÔNG exception
+- KHÔNG dùng `any` — dùng `unknown` + type guards
+- KHÔNG dùng `@ts-ignore` — dùng `@ts-expect-error` + comment giải thích
+- Import từ `@/` alias — KHÔNG relative path `../../`
+- `import type { X }` cho type-only imports
+- Reuse interfaces từ store — KHÔNG redefine `Holding`, `Alert`, etc.
+- Infer types từ Zod schemas: `type CreateAlertDto = z.infer<typeof createAlertSchema>`
+
+---
+
+## 13. shadcn/ui Rules
+
+- Tất cả primitives trong `components/ui/` — **KHÔNG edit thủ công**
+- Thêm component mới: `npx shadcn@latest add [component]`
+- Config: style=`default`, cssVariables=`true`, baseColor=`slate`
+- Dùng `cn()` từ `@/lib/utils` cho conditional classes
+
+---
+
+## 14. DO / DON'T
+
+| ❌ KHÔNG làm | ✅ THAY BẰNG |
+|---|---|
+| `import { Link } from 'react-router-dom'` | `import Link from 'next/link'` |
+| `import { useLocation }` từ react-router | `import { usePathname } from 'next/navigation'` |
+| `<BrowserRouter>`, `<Routes>`, `<Route>` | Xóa — Next.js file-system routing |
+| `import.meta.env.VITE_*` | `process.env.NEXT_PUBLIC_*` |
+| `import { useStore } from '@/store/useStore'` | `import { usePortfolioStore } from '@/store'` |
+| Edit `components/ui/*.tsx` thủ công | `npx shadcn@latest add` |
+| `console.log()` trong bất kỳ file nào | Xóa (FE) hoặc `logger.*()` (BE) |
+| `any` type | Interface cụ thể hoặc `unknown` |
+| Hardcode màu `#75D33B` trong JSX | `text-positive`, `bg-primary` |
+| Raw SQL với `sequelize.query()` | Sequelize model methods |
+| Logic trong controller hoặc route | Logic trong service |
+| `useState` + `useEffect` để fetch API | React Query `useQuery` |
+| Thêm npm package không được yêu cầu | Dùng packages đã có |
+| QueryClientProvider trong root layout trực tiếp | Tách ra `components/providers.tsx` với `'use client'` |
