@@ -47,3 +47,14 @@ __pycache__/
 # Logs
 logs
 *.log
+
+# .NET
+bin/
+obj/
+*.dll
+*.pdb
+*.exe
+*.user
+*.suo
+*.cache
+*.log

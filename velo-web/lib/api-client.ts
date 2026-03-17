@@ -1,150 +1,311 @@
-import axios, { AxiosError, AxiosRequestConfig } from 'axios';
-import { getSession } from './auth';
+/**
+ * Velo API Client - Modern fetch-based client for ASP.NET Core Backend
+ * Uses native fetch API with better type safety
+ */
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+import type { User } from 'next-auth';
 
-export const apiClient = axios.create({
-  baseURL: `${API_URL}/api`,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-  timeout: 30000,
-});
+// ============================================
+// Types
+// ============================================
 
-// Request interceptor - add access token to headers
-apiClient.interceptors.request.use(
-  async (config) => {
-    const session = await getSession();
-    
-    if (session?.user) {
-      const user = session.user as any;
-      if (user.accessToken) {
-        config.headers.Authorization = `Bearer ${user.accessToken}`;
-      }
-    }
-    
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
-  }
-);
+export interface ApiResponse<T> {
+  data?: T;
+  message?: string;
+  success?: boolean;
+}
 
-// Response interceptor - handle token refresh on 401
-apiClient.interceptors.response.use(
-  (response) => response,
-  async (error: AxiosError) => {
-    const originalRequest = error.config as AxiosRequestConfig & { _retry?: boolean };
-    
-    // If 401 and haven't tried to refresh yet
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true;
-      
-      try {
-        const session = await getSession();
-        const user = session?.user as any;
-        
-        if (user?.refreshToken) {
-          // Call backend refresh endpoint
-          const response = await axios.post(
-            `${API_URL}/api/auth/refresh`,
-            { refreshToken: user.refreshToken },
-            { headers: { 'Content-Type': 'application/json' } }
-          );
-          
-          if (response.data.success) {
-            // Update tokens - in a real app, you'd update the session
-            // For now, we'll just retry the request with the new token
-            originalRequest.headers.Authorization = `Bearer ${response.data.data.accessToken}`;
-            return apiClient(originalRequest);
-          }
-        }
-      } catch (refreshError) {
-        // Refresh failed - redirect to login
-        if (typeof window !== 'undefined') {
-          window.location.href = '/login';
-        }
-        return Promise.reject(refreshError);
-      }
-    }
-    
-    return Promise.reject(error);
-  }
-);
+export interface AuthUser {
+  id: string;
+  email: string;
+  name?: string;
+  image?: string;
+  provider?: string;
+}
 
-// API helper functions
-export const authApi = {
-  login: (email: string, password: string) =>
-    apiClient.post('/auth/login', { email, password }),
-  
-  register: (email: string, password: string, name: string) =>
-    apiClient.post('/auth/register', { email, password, name }),
-  
-  logout: () => apiClient.post('/auth/logout'),
-  
-  me: () => apiClient.get('/auth/me'),
-  
-  refresh: (refreshToken: string) =>
-    apiClient.post('/auth/refresh', { refreshToken }),
+export interface AuthResponse {
+  accessToken: string;
+  refreshToken: string;
+  user: AuthUser;
+}
+
+export interface Portfolio {
+  id: string;
+  userId: string;
+  name: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+  holdings?: Holding[];
+}
+
+export interface Holding {
+  id: string;
+  portfolioId: string;
+  ticker: string;
+  name: string;
+  quantity: number;
+  avgPrice: number;
+  type: 'stock' | 'crypto';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Alert {
+  id: string;
+  userId: string;
+  ticker: string;
+  condition: 'above' | 'below';
+  targetPrice: number;
+  enabled: boolean;
+  triggered: boolean;
+  triggeredAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ============================================
+// Configuration
+// ============================================
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+
+// ============================================
+// Token Management
+// ============================================
+
+let accessToken: string | null = null;
+let refreshToken: string | null = null;
+
+export const setTokens = (access: string, refresh: string) => {
+  accessToken = access;
+  refreshToken = refresh;
 };
+
+export const clearTokens = () => {
+  accessToken = null;
+  refreshToken = null;
+};
+
+export const getAccessToken = () => accessToken;
+
+// ============================================
+// Fetch Wrapper
+// ============================================
+
+class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function fetchApi<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const url = `${API_URL}/api${endpoint}`;
+  
+  const headers: HeadersInit = {
+    'Content-Type': 'application/json',
+    ...options.headers,
+  };
+
+  if (accessToken) {
+    (headers as Record<string, string>)['Authorization'] = `Bearer ${accessToken}`;
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    headers,
+  });
+
+  // Handle 401 - Try to refresh token
+  if (response.status === 401 && refreshToken) {
+    try {
+      const refreshResponse = await fetch(`${API_URL}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+
+      if (refreshResponse.ok) {
+        const data: AuthResponse = await refreshResponse.json();
+        setTokens(data.accessToken, data.refreshToken);
+        
+        // Retry original request
+        (headers as Record<string, string>)['Authorization'] = `Bearer ${data.accessToken}`;
+        const retryResponse = await fetch(url, { ...options, headers });
+        
+        if (!retryResponse.ok) {
+          const error = await retryResponse.json().catch(() => ({}));
+          throw new ApiError(retryResponse.status, error.message || 'Request failed');
+        }
+        
+        return retryResponse.json();
+      }
+    } catch {
+      clearTokens();
+      if (typeof window !== 'undefined') {
+        window.location.href = '/login';
+      }
+    }
+  }
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, error.message || 'Request failed');
+  }
+
+  return response.json();
+}
+
+// ============================================
+// Auth API
+// ============================================
+
+export const authApi = {
+  login: async (email: string, password: string): Promise<AuthResponse> => {
+    const data = await fetchApi<AuthResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setTokens(data.accessToken, data.refreshToken);
+    return data;
+  },
+
+  register: async (email: string, password: string, name: string): Promise<AuthResponse> => {
+    const data = await fetchApi<AuthResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, name }),
+    });
+    setTokens(data.accessToken, data.refreshToken);
+    return data;
+  },
+
+  logout: async (): Promise<void> => {
+    try {
+      await fetchApi('/auth/logout', { method: 'POST' });
+    } finally {
+      clearTokens();
+    }
+  },
+
+  me: async (): Promise<AuthUser> => {
+    return fetchApi<AuthUser>('/auth/me');
+  },
+
+  refresh: async (): Promise<AuthResponse> => {
+    if (!refreshToken) throw new Error('No refresh token');
+    const data = await fetchApi<AuthResponse>('/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    });
+    setTokens(data.accessToken, data.refreshToken);
+    return data;
+  },
+};
+
+// ============================================
+// Portfolio API
+// ============================================
 
 export const portfolioApi = {
-  list: () => apiClient.get('/portfolios'),
-  
-  get: (id: string) => apiClient.get(`/portfolios/${id}`),
-  
-  create: (data: { name: string; currency?: string; cashBalance?: number }) =>
-    apiClient.post('/portfolios', data),
-  
-  update: (id: string, data: { name?: string }) =>
-    apiClient.put(`/portfolios/${id}`, data),
-  
-  delete: (id: string) => apiClient.delete(`/portfolios/${id}`),
-  
-  addHolding: (portfolioId: string, data: {
-    ticker: string;
-    exchange?: string;
-    quantity: number;
-    avgCost: number;
-  }) => apiClient.post(`/portfolios/${portfolioId}/holdings`, data),
-  
-  removeHolding: (portfolioId: string, holdingId: string) =>
-    apiClient.delete(`/portfolios/${portfolioId}/holdings/${holdingId}`),
-  
-  getSummary: (id: string) => apiClient.get(`/portfolios/${id}/summary`),
+  list: async (): Promise<Portfolio[]> => {
+    return fetchApi<Portfolio[]>('/portfolios');
+  },
+
+  get: async (id: string): Promise<Portfolio> => {
+    return fetchApi<Portfolio>(`/portfolios/${id}`);
+  },
+
+  create: async (name: string, description?: string): Promise<Portfolio> => {
+    return fetchApi<Portfolio>('/portfolios', {
+      method: 'POST',
+      body: JSON.stringify({ name, description }),
+    });
+  },
+
+  update: async (id: string, data: { name?: string; description?: string }): Promise<Portfolio> => {
+    return fetchApi<Portfolio>(`/portfolios/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  delete: async (id: string): Promise<void> => {
+    await fetchApi(`/portfolios/${id}`, { method: 'DELETE' });
+  },
 };
 
-export const stocksApi = {
-  search: (q: string) => apiClient.get(`/stocks/search?q=${encodeURIComponent(q)}`),
-  
-  get: (ticker: string) => apiClient.get(`/stocks/${ticker}`),
-  
-  getHistory: (ticker: string, timeframe?: string) =>
-    apiClient.get(`/stocks/${ticker}/history${timeframe ? `?timeframe=${timeframe}` : ''}`),
-  
-  getPrediction: (ticker: string) => apiClient.get(`/stocks/${ticker}/prediction`),
+// ============================================
+// Holdings API
+// ============================================
+
+export const holdingsApi = {
+  list: async (portfolioId: string): Promise<Holding[]> => {
+    return fetchApi<Holding[]>(`/holdings/${portfolioId}`);
+  },
+
+  create: async (
+    portfolioId: string,
+    data: { ticker: string; name: string; quantity: number; avgPrice: number; type: string }
+  ): Promise<Holding> => {
+    return fetchApi<Holding>(`/holdings/${portfolioId}`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  update: async (id: string, data: { quantity?: number; avgPrice?: number }): Promise<Holding> => {
+    return fetchApi<Holding>(`/holdings/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  delete: async (id: string): Promise<void> => {
+    await fetchApi(`/holdings/${id}`, { method: 'DELETE' });
+  },
 };
+
+// ============================================
+// Alerts API
+// ============================================
 
 export const alertsApi = {
-  list: () => apiClient.get('/alerts'),
-  
-  create: (data: {
-    assetType: string;
+  list: async (): Promise<Alert[]> => {
+    return fetchApi<Alert[]>('/alerts');
+  },
+
+  get: async (id: string): Promise<Alert> => {
+    return fetchApi<Alert>(`/alerts/${id}`);
+  },
+
+  create: async (data: {
     ticker: string;
-    condition: 'ABOVE' | 'BELOW';
+    condition: 'above' | 'below';
     targetPrice: number;
-  }) => apiClient.post('/alerts', data),
-  
-  update: (id: string, data: { enabled?: boolean; targetPrice?: number }) =>
-    apiClient.put(`/alerts/${id}`, data),
-  
-  delete: (id: string) => apiClient.delete(`/alerts/${id}`),
+  }): Promise<Alert> => {
+    return fetchApi<Alert>('/alerts', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  update: async (
+    id: string,
+    data: { condition?: string; targetPrice?: number; enabled?: boolean }
+  ): Promise<Alert> => {
+    return fetchApi<Alert>(`/alerts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  delete: async (id: string): Promise<void> => {
+    await fetchApi(`/alerts/${id}`, { method: 'DELETE' });
+  },
 };
 
-export const web3Api = {
-  getTrending: () => apiClient.get('/web3/trending'),
-  
-  getPrice: (token: string) => apiClient.get(`/web3/price/${token}`),
-  
-  getWallet: (address: string) => apiClient.get(`/web3/wallet/${address}`),
-};
+export { ApiError };

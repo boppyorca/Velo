@@ -1,4 +1,4 @@
-import { getServerSession, SignInOptions } from 'next-auth';
+import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 
 export type { User } from 'next-auth';
