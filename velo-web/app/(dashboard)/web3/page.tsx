@@ -1,10 +1,12 @@
 'use client';
 
-import { useAccount, useDisconnect, useBalance, useChainId, useSwitchChain } from '@/providers/web3-provider';
+import { useAccount, useDisconnect, useBalance, useSwitchChain } from '@/providers/web3-provider';
+import { chainMeta } from '@/providers/web3-provider';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import { useRealtime } from '@/hooks/use-realtime';
-import { Wallet, ArrowUpRight, ArrowDownLeft, ExternalLink, TrendingUp } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Wallet, ArrowUpRight, ArrowDownLeft, ExternalLink, TrendingUp, ChevronDown, Loader2 } from 'lucide-react';
+import { useState } from 'react';
+import { mainnet, polygon, optimism, arbitrum, base, sepolia } from 'wagmi/chains';
 
 const memecoins = [
   { rank: 1, token: "PEPE", price: "$0.0000084", change: 12.8, volume: "$1.2B", mcap: "$3.5B" },
@@ -32,14 +34,14 @@ const mockTokens = [
 ];
 
 function WalletConnectedView() {
-  const { address, chainId: accountChainId } = useAccount();
+  const { address, chain } = useAccount();
   const { disconnect } = useDisconnect();
   const { data: balance } = useBalance({ address });
-  const chainId = useChainId();
-  const { switchChain } = useSwitchChain();
+  const { switchChain, chains } = useSwitchChain();
+  const [showChainDropdown, setShowChainDropdown] = useState(false);
   
-  // Use chainId from useAccount or fallback to useChainId
-  const chain = accountChainId || chainId;
+  // Get chain ID from useAccount().chain (wagmi v2 way)
+  const chainId = chain?.id;
   
   const { lastWeb3Update } = useRealtime({
     autoConnect: true,
@@ -51,6 +53,12 @@ function WalletConnectedView() {
   // Format address for display
   const formatAddress = (addr: string) => {
     return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
+  };
+
+  // Get chain name from chainMeta
+  const getChainName = (id: number | undefined) => {
+    if (!id) return 'Unknown Network';
+    return chainMeta[id as keyof typeof chainMeta]?.name || `Chain ${id}`;
   };
 
   // Calculate total portfolio value
@@ -93,6 +101,40 @@ function WalletConnectedView() {
               {mockTokens.length} tokens
             </p>
           </div>
+          
+          {/* Network Switcher Dropdown */}
+          <div className="relative">
+            <button
+              onClick={() => setShowChainDropdown(!showChainDropdown)}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-card-foreground/5 hover:bg-card-foreground/10 transition-colors text-sm"
+            >
+              <span className="w-2 h-2 rounded-full bg-positive" />
+              <span className="text-card-foreground">{getChainName(chainId)}</span>
+              <ChevronDown size={14} className={`text-card-foreground/50 transition-transform ${showChainDropdown ? 'rotate-180' : ''}`} />
+            </button>
+            
+            {showChainDropdown && (
+              <div className="absolute right-0 top-full mt-2 w-48 bg-card rounded-lg shadow-lg border border-border overflow-hidden z-50">
+                {chains.map((c) => (
+                  <button
+                    key={c.id}
+                    onClick={() => {
+                      switchChain({ chainId: c.id });
+                      setShowChainDropdown(false);
+                    }}
+                    className={`w-full px-4 py-2.5 text-left text-sm hover:bg-card-foreground/5 flex items-center gap-2 ${
+                      chainId === c.id ? 'bg-wallet-accent/10 text-wallet-accent' : 'text-card-foreground'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${chainId === c.id ? 'bg-wallet-accent' : 'bg-card-foreground/30'}`} />
+                    <span className="flex-1">{chainMeta[c.id as keyof typeof chainMeta]?.name || c.name}</span>
+                    {chainId === c.id && <span className="text-xs text-wallet-accent">✓</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          
           <button
             onClick={() => disconnect()}
             className="px-4 py-2 rounded-lg bg-negative/10 text-negative hover:bg-negative/20 transition-colors text-sm font-medium"

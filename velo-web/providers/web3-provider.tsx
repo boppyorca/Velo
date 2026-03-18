@@ -76,6 +76,28 @@ export function Web3Provider({ children }: Props) {
   );
 }
 
-// Re-export hooks for convenient imports - wagmi v2 uses different hooks
-export { useAccount, useConnect, useDisconnect, useBalance, useChainId, useSwitchChain } from 'wagmi';
+// Re-export hooks from wagmi v2
+// useChainId is deprecated - use useAccount().chain?.id instead
+export {
+  useAccount,
+  useConnect,
+  useDisconnect,
+  useBalance,
+  useSwitchChain,
+  useChainId,
+} from 'wagmi';
+
+// Re-export RainbowKit components
 export { ConnectButton, useConnectModal, useAccountModal } from '@rainbow-me/rainbowkit';
+
+// Chain metadata for display
+export const chainMeta = {
+  [mainnet.id]: { name: 'Ethereum', symbol: 'ETH', explorer: 'https://etherscan.io' },
+  [polygon.id]: { name: 'Polygon', symbol: 'MATIC', explorer: 'https://polygonscan.com' },
+  [optimism.id]: { name: 'Optimism', symbol: 'ETH', explorer: 'https://optimistic.etherscan.io' },
+  [arbitrum.id]: { name: 'Arbitrum', symbol: 'ETH', explorer: 'https://arbiscan.io' },
+  [base.id]: { name: 'Base', symbol: 'ETH', explorer: 'https://basescan.org' },
+  [sepolia.id]: { name: 'Sepolia', symbol: 'ETH', explorer: 'https://sepolia.etherscan.io' },
+} as const;
+
+export type ChainId = typeof mainnet.id | typeof polygon.id | typeof optimism.id | typeof arbitrum.id | typeof base.id | typeof sepolia.id;
