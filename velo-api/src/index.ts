@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express, { Application } from 'express';
+import { createServer } from 'http';
 import cors from 'cors';
 import swaggerJsdoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
@@ -11,9 +12,14 @@ import alertRoutes from './routes/alert.js';
 import web3Routes from './routes/web3.js';
 import aiRoutes from './routes/ai.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { initSocketIO } from './services/realtime.js';
 
 const app: Application = express();
+const httpServer = createServer(app);
 const PORT = process.env.PORT || 3001;
+
+// Initialize Socket.IO
+initSocketIO(httpServer);
 
 // Middleware
 app.use(cors({
@@ -86,8 +92,8 @@ app.use('/api/ai', aiRoutes);
 app.use(notFound);
 app.use(errorHandler);
 
-// Start server
-app.listen(PORT, () => {
+// Start server with Socket.IO
+httpServer.listen(PORT, () => {
   console.log(`
 ╔═══════════════════════════════════════════════════════════╗
 ║                                                           ║
@@ -96,6 +102,7 @@ app.listen(PORT, () => {
 ║   Local:    http://localhost:${PORT}                        ║
 ║   Docs:     http://localhost:${PORT}/api/docs               ║
 ║   Health:   http://localhost:${PORT}/health                ║
+║   Socket:   ws://localhost:${PORT}                        ║
 ║                                                           ║
 ║   Environment: ${process.env.NODE_ENV || 'development'}                           ║
 ║                                                           ║

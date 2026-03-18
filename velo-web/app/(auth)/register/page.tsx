@@ -43,9 +43,11 @@ export default function RegisterPage() {
       router.refresh();
     } catch (err: unknown) {
       const msg =
-        err && typeof err === 'object' && 'response' in err
-          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
-          : null;
+        err instanceof Error
+          ? err.message
+          : err && typeof err === 'object' && 'message' in err
+            ? String((err as { message?: unknown }).message)
+            : null;
       setError(msg || 'Đăng ký thất bại. Vui lòng thử lại.');
     } finally {
       setLoading(false);

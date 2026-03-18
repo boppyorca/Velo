@@ -1,14 +1,11 @@
 'use client';
 
-import { use } from 'react';
+import { useParams } from 'next/navigation';
 import StockChart from '@/components/charts/StockChart';
 
-interface StockPageProps {
-  params: Promise<{ ticker: string }>;
-}
-
-export default function StockPage({ params }: StockPageProps) {
-  const { ticker } = use(params);
+export default function StockPage() {
+  const params = useParams();
+  const ticker = (params?.ticker as string) ?? 'MSFT';
   
   return (
     <div className="max-w-[1440px] mx-auto px-6 py-6">

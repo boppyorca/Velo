@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 const navItems = [
-  { label: 'Dashboard', path: '/' },
-  { label: 'Stocks', path: '/stock/MSFT' },
+  { label: 'Trang chủ', path: '/' },
+  { label: 'Cổ phiếu', path: '/stock/MSFT' },
   { label: 'Portfolio', path: '/portfolio' },
   { label: 'Web3', path: '/web3' },
-  { label: 'Alerts', path: '/alerts' },
+  { label: 'Cảnh báo', path: '/alerts' },
 ];
 
 const TopNav = () => {

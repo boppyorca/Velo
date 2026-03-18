@@ -5,7 +5,7 @@ export const ROUTES = {
   home: '/',
   login: '/login',
   register: '/register',
-  dashboard: '/dashboard',
+  dashboard: '/', // dashboard is the root page (dashboard layout)
 } as const;
 
 export const QUERY_KEYS = {

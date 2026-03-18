@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 import os
 
-from src.routes import prediction, health, model
+from src.routes import prediction, health, model, analysis
 
 load_dotenv()
 
@@ -38,6 +38,7 @@ app.add_middleware(
 app.include_router(health, prefix="/health", tags=["Health"])
 app.include_router(prediction, prefix="/api/prediction", tags=["Prediction"])
 app.include_router(model, prefix="/api/model", tags=["Model"])
+app.include_router(analysis, prefix="/api/analysis", tags=["Analysis"])
 
 
 @app.get("/")

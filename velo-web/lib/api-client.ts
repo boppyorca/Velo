@@ -138,8 +138,9 @@ async function fetchApi<T>(
         const retryResponse = await fetch(url, { ...options, headers });
         
         if (!retryResponse.ok) {
-          const error = await retryResponse.json().catch(() => ({}));
-          throw new ApiError(retryResponse.status, error.message || 'Request failed');
+          const err = await retryResponse.json().catch(() => ({}));
+          const msg = (err && typeof err === 'object' && (err as { error?: string }).error) || (err && typeof err === 'object' && (err as { message?: string }).message) || 'Request failed';
+          throw new ApiError(retryResponse.status, msg);
         }
         
         return retryResponse.json();
@@ -154,7 +155,11 @@ async function fetchApi<T>(
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, error.message || 'Request failed');
+    const message =
+      (error && typeof error === 'object' && (error as { error?: string }).error) ||
+      (error && typeof error === 'object' && (error as { message?: string }).message) ||
+      'Request failed';
+    throw new ApiError(response.status, message);
   }
 
   return response.json();
@@ -164,21 +169,31 @@ async function fetchApi<T>(
 // Auth API
 // ============================================
 
+// Unwrap Node API format { success, data } to AuthResponse when present
+function normalizeAuthResponse(res: AuthResponse | { success?: boolean; data?: AuthResponse }): AuthResponse {
+  if (res && typeof res === 'object' && 'data' in res && (res as { data?: AuthResponse }).data) {
+    return (res as { data: AuthResponse }).data;
+  }
+  return res as AuthResponse;
+}
+
 export const authApi = {
   login: async (email: string, password: string): Promise<AuthResponse> => {
-    const data = await fetchApi<AuthResponse>('/auth/login', {
+    const res = await fetchApi<AuthResponse | { success: boolean; data?: AuthResponse }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
+    const data = normalizeAuthResponse(res);
     setTokens(data.accessToken, data.refreshToken);
     return data;
   },
 
   register: async (email: string, password: string, name: string): Promise<AuthResponse> => {
-    const data = await fetchApi<AuthResponse>('/auth/register', {
+    const res = await fetchApi<AuthResponse | { success: boolean; data?: AuthResponse }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ email, password, name }),
     });
+    const data = normalizeAuthResponse(res);
     setTokens(data.accessToken, data.refreshToken);
     return data;
   },

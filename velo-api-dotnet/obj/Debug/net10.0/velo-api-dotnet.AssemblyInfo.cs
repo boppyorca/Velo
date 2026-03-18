@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("velo-api-dotnet")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+c51c10e8b019a66539ea777433c4ee49071df720")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+119591d3a0d9efad5150cf68c48ae5ae5ce9341c")]
 [assembly: System.Reflection.AssemblyProductAttribute("velo-api-dotnet")]
 [assembly: System.Reflection.AssemblyTitleAttribute("velo-api-dotnet")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
