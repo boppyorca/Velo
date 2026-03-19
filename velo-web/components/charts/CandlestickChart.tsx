@@ -178,7 +178,8 @@ const CandlestickChart: React.FC<CandlestickChartProps> = ({
       chart.remove();
       chartRef.current = null;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [darkMode]);
 
   // Update data when it changes
   useEffect(() => {
